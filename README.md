@@ -1,5 +1,7 @@
 # device-overheating-warning
 
+![Overheating Warning Notification](screenshot.png)
+
 Lightweight Rust daemon for Linux (X11) that monitors CPU, GPU, and SSD temperatures, adds a system tray icon (StatusNotifierItem) showing live temperatures on click, and displays a persistent, always-on-top warning banner whenever a device hits its configured critical temperature. The banner has no close button, does not steal focus, and disappears only after all devices drop below their thresholds.
 
 ## Config file
