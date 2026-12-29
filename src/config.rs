@@ -5,6 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const DEFAULT_CONFIG_TOML: &str = "\
+snooze_minutes = 15
+
 [cpu]
 enabled = true
 critical_temp_c = 85.0
@@ -41,6 +43,10 @@ fn default_enabled() -> bool {
     true
 }
 
+fn default_snooze_minutes() -> u64 {
+    15
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct DeviceConfig {
     #[serde(default = "default_enabled")]
@@ -50,6 +56,8 @@ pub struct DeviceConfig {
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct AppConfig {
+    #[serde(default = "default_snooze_minutes")]
+    pub snooze_minutes: u64,
     pub cpu: DeviceConfig,
     pub gpu: DeviceConfig,
     pub ssd: DeviceConfig,
@@ -165,10 +173,14 @@ critical_temp_c = 88.0
 critical_temp_c = 68.0
 ";
         let cfg = parse_config(raw).unwrap();
+        assert_eq!(cfg.snooze_minutes, 15);
         assert!(cfg.cpu.enabled);
         assert_eq!(cfg.cpu.critical_temp_c, 82.5);
         assert!(!cfg.gpu.enabled);
         assert!(cfg.ssd.enabled);
+
+        let with_snooze = format!("snooze_minutes = 30\n{raw}");
+        assert_eq!(parse_config(&with_snooze).unwrap().snooze_minutes, 30);
     }
 
     #[test]

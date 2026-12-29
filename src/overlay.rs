@@ -21,10 +21,15 @@ const STRIP_ROWS: usize = 32;
 
 const BG_COLOR: [u8; 3] = [0x2B, 0x09, 0x0C];
 const HEADER_COLOR: [u8; 3] = [0xB9, 0x1C, 0x1C];
+const CLOSE_BG_COLOR: [u8; 3] = [0x7F, 0x1D, 0x1D];
 const BORDER_COLOR: [u8; 3] = [0xEF, 0x44, 0x44];
 const TITLE_COLOR: [u8; 3] = [0xFF, 0xFF, 0xFF];
 const TEXT_COLOR: [u8; 3] = [0xFE, 0xE2, 0xE2];
 const FOOTER_COLOR: [u8; 3] = [0xFC, 0xA5, 0xA5];
+
+const CLOSE_BTN_SIZE: usize = 26;
+const CLOSE_BTN_TOP: usize = (HEADER_HEIGHT - CLOSE_BTN_SIZE) / 2;
+const CLOSE_BTN_RIGHT_PAD: usize = 10;
 
 const FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -128,11 +133,12 @@ impl Overlay {
         }
     }
 
-    pub fn pump_events(&mut self) {
+    pub fn pump_events(&mut self) -> bool {
         let Some(active) = self.active.as_mut() else {
-            return;
+            return false;
         };
         let mut needs_redraw = false;
+        let mut close_clicked = false;
         while let Ok(Some(event)) = active.conn.poll_for_event() {
             match event {
                 Event::Expose(ev) if ev.count == 0 => {
@@ -141,12 +147,21 @@ impl Overlay {
                 Event::VisibilityNotify(ev) if ev.state != Visibility::UNOBSCURED => {
                     needs_redraw = true;
                 }
+                Event::ButtonPress(ev)
+                    if ev.detail == 1 && is_close_button(ev.event_x, ev.event_y, active.width) =>
+                {
+                    close_clicked = true;
+                }
                 _ => {}
             }
+        }
+        if close_clicked {
+            return true;
         }
         if needs_redraw {
             let _ = upload_and_raise(active);
         }
+        false
     }
 }
 
@@ -212,7 +227,7 @@ fn create_window(width: u16, height: u16) -> Result<ActiveWindow, String> {
     let win_aux = CreateWindowAux::new()
         .background_pixel(pack_rgb_u32(BG_COLOR, fmt))
         .override_redirect(1)
-        .event_mask(EventMask::EXPOSURE | EventMask::VISIBILITY_CHANGE);
+        .event_mask(EventMask::EXPOSURE | EventMask::VISIBILITY_CHANGE | EventMask::BUTTON_PRESS);
 
     conn.create_window(
         screen.root_depth,
@@ -271,6 +286,58 @@ fn set_window_properties(conn: &RustConnection, window: Window) {
         AtomEnum::STRING,
         b"device-overheating-warning\0DeviceOverheatingWarning\0",
     );
+}
+
+fn close_button_rect(width: usize) -> (usize, usize, usize, usize) {
+    let x = width.saturating_sub(CLOSE_BTN_SIZE + CLOSE_BTN_RIGHT_PAD);
+    (x, CLOSE_BTN_TOP, CLOSE_BTN_SIZE, CLOSE_BTN_SIZE)
+}
+
+fn is_close_button(x: i16, y: i16, width: u16) -> bool {
+    let (bx, by, bw, bh) = close_button_rect(width as usize);
+    let x = x as i32;
+    let y = y as i32;
+    x >= bx as i32 && x < (bx + bw) as i32 && y >= by as i32 && y < (by + bh) as i32
+}
+
+fn draw_close_button(buf: &mut [u8], width: usize, height: usize) {
+    let (bx, by, bw, bh) = close_button_rect(width);
+    fill_rect(buf, width, height, bx, by, bw, bh, CLOSE_BG_COLOR);
+
+    let pad = 7.0_f32;
+    let x0 = bx as f32 + pad;
+    let y0 = by as f32 + pad;
+    let x1 = (bx + bw) as f32 - pad;
+    let y1 = (by + bh) as f32 - pad;
+    for y in by..(by + bh).min(height) {
+        for x in bx..(bx + bw).min(width) {
+            let px = x as f32 + 0.5;
+            let py = y as f32 + 0.5;
+            let d1 = dist_to_segment(px, py, x0, y0, x1, y1);
+            let d2 = dist_to_segment(px, py, x1, y0, x0, y1);
+            let d = d1.min(d2);
+            if d < 1.6 {
+                let coverage = (1.6 - d).clamp(0.0, 1.0);
+                let idx = (y * width + x) * 3;
+                for c in 0..3 {
+                    let bg = buf[idx + c] as f32;
+                    let fg = TITLE_COLOR[c] as f32;
+                    buf[idx + c] = (bg * (1.0 - coverage) + fg * coverage).round() as u8;
+                }
+            }
+        }
+    }
+}
+
+fn dist_to_segment(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let len_sq = dx * dx + dy * dy;
+    let t = ((px - x0) * dx + (py - y0) * dy) / len_sq;
+    let t = t.clamp(0.0, 1.0);
+    let cx = x0 + t * dx;
+    let cy = y0 + t * dy;
+    ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
 }
 
 fn banner_position(mon_x: i32, mon_y: i32, mon_w: u16, width: u16) -> (i16, i16) {
@@ -356,6 +423,7 @@ fn render_banner(
 
     fill_rect(&mut rgb, width, height, 0, 0, width, height, BG_COLOR);
     fill_rect(&mut rgb, width, height, 0, 0, width, HEADER_HEIGHT, HEADER_COLOR);
+    draw_close_button(&mut rgb, width, height);
 
     // 3px outer border
     fill_rect(&mut rgb, width, height, 0, 0, width, BORDER_PX, BORDER_COLOR);
@@ -422,7 +490,7 @@ fn render_banner(
             13.0,
             20.0,
             footer_y,
-            "This alert stays on top until temperatures drop below target.",
+            "Click X to snooze, or cool down below target to clear.",
             FOOTER_COLOR,
         );
     }
@@ -554,5 +622,18 @@ mod tests {
         assert_eq!(banner_position(1920, 0, 3840, 560), (5184, 84));
         assert_eq!(banner_position(0, 0, 1920, 560), (1344, 84));
         assert_eq!(banner_position(0, 0, 400, 560), (0, 84));
+    }
+
+    #[test]
+    fn close_button_hit_test() {
+        let (bx, by, bw, bh) = close_button_rect(BANNER_WIDTH as usize);
+        assert!(is_close_button(bx as i16, by as i16, BANNER_WIDTH));
+        assert!(is_close_button(
+            (bx + bw - 1) as i16,
+            (by + bh - 1) as i16,
+            BANNER_WIDTH
+        ));
+        assert!(!is_close_button((bx - 1) as i16, by as i16, BANNER_WIDTH));
+        assert!(!is_close_button(bx as i16, (by + bh) as i16, BANNER_WIDTH));
     }
 }

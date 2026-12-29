@@ -12,7 +12,7 @@ use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const EVENT_TICK: Duration = Duration::from_millis(100);
@@ -55,7 +55,7 @@ fn read_all_temps() -> [(DeviceKind, Option<f32>); 3] {
     ]
 }
 
-fn sleep_tick(overlay: &mut Overlay, quit: &AtomicBool) {
+fn sleep_tick(overlay: &mut Overlay, quit: &AtomicBool) -> bool {
     let step = if overlay.is_active() {
         EVENT_TICK
     } else {
@@ -67,10 +67,11 @@ fn sleep_tick(overlay: &mut Overlay, quit: &AtomicBool) {
             break;
         }
         thread::sleep(step);
-        if overlay.is_active() {
-            overlay.pump_events();
+        if overlay.is_active() && overlay.pump_events() {
+            return true;
         }
     }
+    false
 }
 
 fn main() {
@@ -132,6 +133,8 @@ fn main() {
 
     let mut overlay = Overlay::new();
     let mut tracker = OverheatTracker::default();
+    let mut snooze_until: Option<Instant> = None;
+    let mut snooze_minutes: u64 = 15;
     let mut last_config_err: Option<String> = None;
     let mut logged_overlay_error = false;
 
@@ -140,6 +143,7 @@ fn main() {
         let config = match load_config(&config_path) {
             Ok(cfg) => {
                 last_config_err = None;
+                snooze_minutes = cfg.snooze_minutes;
                 Some(cfg)
             }
             Err(err) => {
@@ -153,7 +157,24 @@ fn main() {
 
         let overheating = if let Some(cfg) = &config {
             let alerts = tracker.evaluate(cfg, &readings);
-            match overlay.update(&alerts) {
+            if alerts.is_empty() {
+                snooze_until = None;
+            }
+            let snoozed = snooze_until.is_some_and(|until| {
+                if Instant::now() < until {
+                    true
+                } else {
+                    snooze_until = None;
+                    false
+                }
+            });
+            let result = if snoozed {
+                overlay.hide();
+                Ok(())
+            } else {
+                overlay.update(&alerts)
+            };
+            match result {
                 Ok(()) => logged_overlay_error = false,
                 Err(err) => {
                     if !logged_overlay_error {
@@ -175,7 +196,11 @@ fn main() {
             });
         }
 
-        sleep_tick(&mut overlay, &quit);
+        if sleep_tick(&mut overlay, &quit) {
+            overlay.hide();
+            snooze_until = (snooze_minutes > 0)
+                .then(|| Instant::now() + Duration::from_secs(snooze_minutes.saturating_mul(60)));
+        }
     }
 
     overlay.hide();

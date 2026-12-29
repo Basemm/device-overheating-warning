@@ -214,6 +214,7 @@ mod tests {
 
     fn sample_config() -> AppConfig {
         AppConfig {
+            snooze_minutes: 15,
             cpu: DeviceConfig {
                 enabled: true,
                 critical_temp_c: 85.0,

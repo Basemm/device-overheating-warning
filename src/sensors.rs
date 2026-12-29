@@ -223,6 +223,7 @@ mod tests {
     fn evaluates_overheating_thresholds() {
         use crate::config::DeviceConfig;
         let config = AppConfig {
+            snooze_minutes: 15,
             cpu: DeviceConfig {
                 enabled: true,
                 critical_temp_c: 85.0,
@@ -258,6 +259,7 @@ mod tests {
     fn tracker_latches_until_cooled_down() {
         use crate::config::DeviceConfig;
         let mut config = AppConfig {
+            snooze_minutes: 15,
             cpu: DeviceConfig {
                 enabled: true,
                 critical_temp_c: 85.0,
