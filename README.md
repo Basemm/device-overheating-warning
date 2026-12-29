@@ -2,13 +2,15 @@
 
 ![Overheating Warning Notification](screenshot.png)
 
-Lightweight Rust daemon for Linux (X11) that monitors CPU, GPU, and SSD temperatures, adds a system tray icon (StatusNotifierItem) showing live temperatures on click, and displays a persistent, always-on-top warning banner whenever a device hits its configured critical temperature. The banner has no close button, does not steal focus, and disappears only after all devices drop below their thresholds.
+Lightweight Rust daemon for Linux (X11) that monitors CPU, GPU, and SSD temperatures, adds a system tray icon (StatusNotifierItem) showing live temperatures on click, and displays a persistent, always-on-top warning banner whenever a device hits its configured critical temperature. The banner does not steal focus and stays visible until temperatures cool down below their thresholds (by 3 °C), or until you click the **X** button to snooze it.
 
 ## Config file
 
 All thresholds live in a single TOML file at `~/.config/device-overheating-warning/config.toml` (symlinked to this repo's `config.toml`):
 
 ```toml
+snooze_minutes = 15
+
 [cpu]
 enabled = true
 critical_temp_c = 85.0
@@ -22,7 +24,8 @@ enabled = true
 critical_temp_c = 70.0
 ```
 
-Changes are reloaded every 2 seconds without restarting.
+- `snooze_minutes`: how long the banner stays hidden after clicking **X** (defaults to `15`; `0` disables snooze). If all devices cool down before the timer expires, the snooze resets immediately.
+- Changes are reloaded every 2 seconds without restarting.
 
 ## Usage
 
