@@ -1,0 +1,11 @@
+[package]
+name = "device-overheating-warning"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+x11rb = { version = "0.13", features = ["randr"] }
+ab_glyph = "0.2"
+ksni = { version = "0.4", default-features = false, features = ["blocking", "zruntime"] }

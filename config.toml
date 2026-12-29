@@ -1,0 +1,11 @@
+[cpu]
+enabled = true
+critical_temp_c = 80.0
+
+[gpu]
+enabled = true
+critical_temp_c = 60.0
+
+[ssd]
+enabled = true
+critical_temp_c = 40.0
